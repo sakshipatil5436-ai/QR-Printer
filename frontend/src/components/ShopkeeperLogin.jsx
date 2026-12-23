@@ -130,37 +130,43 @@ export default function ShopkeeperLogin({
     setFieldErrors({});
   };
 
+  const compactInput = { padding: '8px 10px', fontSize: '0.86rem' };
+
   return (
-    <div style={{ maxWidth: 460, margin: '12px auto 0' }}>
-      <div className="card" style={{ padding: '26px 22px' }}>
-        <div style={{ textAlign: 'center', marginBottom: 18 }}>
+    <div style={{ maxWidth: 460, margin: '4px auto 0' }}>
+      <div className="card" style={{ padding: '16px 18px' }}>
+        {/* Compact Header */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 10 }}>
           <div
             style={{
-              width: 58,
-              height: 58,
-              borderRadius: 18,
+              width: 38,
+              height: 38,
+              borderRadius: 12,
               background: 'linear-gradient(135deg, #6b4423 0%, #3e2412 100%)',
               color: '#fffaf3',
-              display: 'inline-grid',
+              display: 'grid',
               placeItems: 'center',
-              boxShadow: '0 8px 20px rgba(107, 68, 35, 0.25)',
-              marginBottom: 12,
+              flexShrink: 0,
             }}
           >
-            <Store size={28} />
+            <Store size={20} />
           </div>
-          <h2 style={{ margin: '0 0 5px', fontSize: '1.35rem', fontWeight: 800 }}>
-            {mode === 'login' ? t('loginTitle') : t('registerTitle')}
-          </h2>
-          <p className="muted" style={{ margin: 0, fontSize: '0.84rem', lineHeight: 1.45 }}>
-            {mode === 'login' ? t('loginSub') : t('registerSub')}
-          </p>
+          <div style={{ textAlign: 'left' }}>
+            <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, lineHeight: 1.15 }}>
+              {mode === 'login' ? t('loginTitle') : t('registerTitle')}
+            </h2>
+            <p className="muted" style={{ margin: '1px 0 0', fontSize: '0.75rem' }}>
+              {mode === 'login' ? t('loginSub') : t('registerSub')}
+            </p>
+          </div>
         </div>
 
-        <div className="seg-group" style={{ marginBottom: 16 }}>
+        {/* Mode Toggle */}
+        <div className="seg-group" style={{ marginBottom: 10, padding: 3 }}>
           <button
             type="button"
             className={`seg-btn ${mode === 'login' ? 'active' : ''}`}
+            style={{ padding: '6px 10px', fontSize: '0.82rem' }}
             onClick={() => switchMode('login')}
           >
             <LogIn size={14} />
@@ -169,6 +175,7 @@ export default function ShopkeeperLogin({
           <button
             type="button"
             className={`seg-btn ${mode === 'register' ? 'active' : ''}`}
+            style={{ padding: '6px 10px', fontSize: '0.82rem' }}
             onClick={() => switchMode('register')}
           >
             <UserPlus size={14} />
@@ -182,41 +189,36 @@ export default function ShopkeeperLogin({
               background: '#fbefed',
               border: '1px solid #eac4be',
               color: '#873126',
-              borderRadius: 11,
-              padding: '10px 12px',
-              fontSize: '0.8rem',
+              borderRadius: 9,
+              padding: '6px 10px',
+              fontSize: '0.74rem',
               display: 'flex',
-              alignItems: 'flex-start',
-              gap: 8,
-              marginBottom: 12,
-              lineHeight: 1.45,
+              alignItems: 'center',
+              gap: 6,
+              marginBottom: 8,
             }}
           >
-            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>
-              <strong>Backend server is not connected on this URL.</strong> Accounts registered on
-              one device will not sync to another device until the <code>backend/</code> server is
-              deployed (e.g. on Render) and linked via <code>VITE_API_URL</code> or Settings.
-            </span>
+            <AlertCircle size={14} style={{ flexShrink: 0 }} />
+            <span>Offline/local mode: link Render backend URL in Settings for cross-device login.</span>
           </div>
         )}
 
-        {!registeredExists && (
+        {!registeredExists && serverOnline && (
           <div
             style={{
               background: '#fdf4e7',
               border: '1px solid #eed3aa',
               color: '#6e3c0d',
-              borderRadius: 11,
-              padding: '10px 12px',
-              fontSize: '0.82rem',
+              borderRadius: 9,
+              padding: '6px 10px',
+              fontSize: '0.74rem',
               display: 'flex',
               alignItems: 'center',
-              gap: 8,
-              marginBottom: 14,
+              gap: 6,
+              marginBottom: 8,
             }}
           >
-            <Info size={16} style={{ flexShrink: 0 }} />
+            <Info size={14} style={{ flexShrink: 0 }} />
             <span>{t('mustRegisterNotice')}</span>
           </div>
         )}
@@ -227,66 +229,68 @@ export default function ShopkeeperLogin({
               background: '#fbefed',
               border: '1px solid #eac4be',
               color: '#873126',
-              borderRadius: 11,
-              padding: '10px 12px',
-              fontSize: '0.83rem',
+              borderRadius: 9,
+              padding: '6px 10px',
+              fontSize: '0.76rem',
               display: 'flex',
               alignItems: 'center',
-              gap: 8,
-              marginBottom: 14,
+              gap: 6,
+              marginBottom: 8,
             }}
           >
-            <AlertCircle size={17} style={{ flexShrink: 0 }} />
+            <AlertCircle size={14} style={{ flexShrink: 0 }} />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {mode === 'register' && (
-            <>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               {/* 1. Shop Name */}
-              <div className="field">
-                <label className="field-label">{t('shopNameLabel')} *</label>
+              <div className="field" style={{ gap: 3 }}>
+                <label className="field-label" style={{ fontSize: '0.74rem' }}>{t('shopNameLabel')} *</label>
                 <input
                   type="text"
                   className={`input ${fieldErrors.shopName ? 'input-error' : ''}`}
+                  style={compactInput}
                   required
                   value={shopName}
                   onChange={(e) => setShopName(e.target.value)}
-                  placeholder="e.g. Sai Digital Xerox"
+                  placeholder="Sai Xerox"
                 />
-                {fieldErrors.shopName && <span className="error-text">{fieldErrors.shopName}</span>}
+                {fieldErrors.shopName && <span className="error-text" style={{ fontSize: '0.7rem' }}>{fieldErrors.shopName}</span>}
               </div>
 
               {/* 2. Shopkeeper Name */}
-              <div className="field">
-                <label className="field-label">{t('ownerNameLabel')} *</label>
+              <div className="field" style={{ gap: 3 }}>
+                <label className="field-label" style={{ fontSize: '0.74rem' }}>{t('ownerNameLabel')} *</label>
                 <input
                   type="text"
                   className={`input ${fieldErrors.ownerName ? 'input-error' : ''}`}
+                  style={compactInput}
                   required
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
                   placeholder={t('ownerNamePlaceholder')}
                 />
-                {fieldErrors.ownerName && <span className="error-text">{fieldErrors.ownerName}</span>}
+                {fieldErrors.ownerName && <span className="error-text" style={{ fontSize: '0.7rem' }}>{fieldErrors.ownerName}</span>}
               </div>
-            </>
+            </div>
           )}
 
           {/* 3. Mobile Number (strict 10 digits) */}
-          <div className="field">
+          <div className="field" style={{ gap: 3 }}>
             <label
               className="field-label"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 5 }}
+              style={{ fontSize: '0.74rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
             >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <Phone size={13} color="#6b4423" />
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <Phone size={12} color="#6b4423" />
                 <span>{t('mobileLabel')} *</span>
               </span>
               <span
                 style={{
-                  fontSize: '0.72rem',
+                  fontSize: '0.7rem',
                   color: phone.length === 10 ? '#3e6b48' : '#846d59',
                   fontWeight: 700,
                 }}
@@ -301,98 +305,108 @@ export default function ShopkeeperLogin({
               maxLength={10}
               autoComplete="tel"
               className={`input ${fieldErrors.phone ? 'input-error' : ''}`}
+              style={compactInput}
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
               placeholder={t('mobilePlaceholder')}
             />
-            {fieldErrors.phone && <span className="error-text">{fieldErrors.phone}</span>}
+            {fieldErrors.phone && <span className="error-text" style={{ fontSize: '0.7rem' }}>{fieldErrors.phone}</span>}
           </div>
 
-          {/* 4. Password */}
-          <div className="field">
-            <label className="field-label">{t('passwordLabel')} *</label>
-            <div style={{ position: 'relative' }}>
-              <input
-                type={showPass ? 'text' : 'password'}
-                className={`input ${fieldErrors.password ? 'input-error' : ''}`}
-                required
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                style={{ paddingRight: 42 }}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === 'register' ? t('passwordMin6Placeholder') : t('passwordPlaceholder')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPass((s) => !s)}
-                aria-label="Toggle password visibility"
-                style={{
-                  position: 'absolute',
-                  right: 10,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  border: 'none',
-                  background: 'transparent',
-                  color: '#846d59',
-                  cursor: 'pointer',
-                  padding: 4,
-                  display: 'grid',
-                  placeItems: 'center',
-                }}
-              >
-                {showPass ? <EyeOff size={17} /> : <Eye size={17} />}
-              </button>
+          {/* 4 & 5. Password (+ Confirm Password side-by-side in Register) */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: mode === 'register' ? '1fr 1fr' : '1fr',
+              gap: 8,
+            }}
+          >
+            <div className="field" style={{ gap: 3 }}>
+              <label className="field-label" style={{ fontSize: '0.74rem' }}>{t('passwordLabel')} *</label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  className={`input ${fieldErrors.password ? 'input-error' : ''}`}
+                  required
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  style={{ ...compactInput, paddingRight: 34 }}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === 'register' ? 'Min 6 chars' : t('passwordPlaceholder')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((s) => !s)}
+                  aria-label="Toggle password visibility"
+                  style={{
+                    position: 'absolute',
+                    right: 7,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#846d59',
+                    cursor: 'pointer',
+                    padding: 2,
+                    display: 'grid',
+                    placeItems: 'center',
+                  }}
+                >
+                  {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+              {fieldErrors.password && <span className="error-text" style={{ fontSize: '0.7rem' }}>{fieldErrors.password}</span>}
             </div>
-            {fieldErrors.password && <span className="error-text">{fieldErrors.password}</span>}
-          </div>
 
-          {/* 5. Confirm Password (Register only) */}
-          {mode === 'register' && (
-            <div className="field">
-              <label className="field-label">{t('confirmPasswordLabel')} *</label>
-              <input
-                type={showPass ? 'text' : 'password'}
-                className={`input ${fieldErrors.confirmPassword ? 'input-error' : ''}`}
-                required
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder={t('passwordPlaceholder')}
-              />
-              {fieldErrors.confirmPassword && (
-                <span className="error-text">{fieldErrors.confirmPassword}</span>
-              )}
-            </div>
-          )}
+            {mode === 'register' && (
+              <div className="field" style={{ gap: 3 }}>
+                <label className="field-label" style={{ fontSize: '0.74rem' }}>{t('confirmPasswordLabel')} *</label>
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  className={`input ${fieldErrors.confirmPassword ? 'input-error' : ''}`}
+                  style={compactInput}
+                  required
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder={t('passwordPlaceholder')}
+                />
+                {fieldErrors.confirmPassword && (
+                  <span className="error-text" style={{ fontSize: '0.7rem' }}>{fieldErrors.confirmPassword}</span>
+                )}
+              </div>
+            )}
+          </div>
 
           <label
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 8,
+              gap: 7,
               cursor: 'pointer',
-              fontSize: '0.82rem',
+              fontSize: '0.78rem',
               color: '#5c4636',
               fontWeight: 500,
+              marginTop: 2,
             }}
           >
             <input
               type="checkbox"
               checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
-              style={{ width: 16, height: 16, accentColor: '#6b4423' }}
+              style={{ width: 15, height: 15, accentColor: '#6b4423' }}
             />
             <span>{t('rememberMe')}</span>
           </label>
 
           <button
             type="submit"
-            className="btn btn-primary btn-lg btn-full"
+            className="btn btn-primary btn-full"
             disabled={loading}
-            style={{ marginTop: 4 }}
+            style={{ padding: '10px 14px', fontSize: '0.88rem', marginTop: 2 }}
           >
-            <Lock size={17} />
+            <Lock size={15} />
             <span>
               {loading
                 ? t('signingIn')
@@ -403,14 +417,14 @@ export default function ShopkeeperLogin({
           </button>
         </form>
 
-        <div className="divider" />
+        <div className="divider" style={{ margin: '10px 0' }} />
 
         <button
           type="button"
-          className="btn btn-secondary btn-full"
+          className="btn btn-secondary btn-sm btn-full"
           onClick={onGoCustomer}
         >
-          <QrCode size={16} />
+          <QrCode size={14} />
           <span>{t('backToCustomer')}</span>
         </button>
       </div>
