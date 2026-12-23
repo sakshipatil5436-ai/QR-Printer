@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+
+# Build outputs
+dist/
+frontend/dist/
+frontend/dist-ssr/
+
+# Runtime / user data & uploads (NEVER commit customer files!)
+backend/uploads/
+backend/data/
+*.local
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Android local / build outputs
+frontend/android/local.properties
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/captures/
+*.apk
+*.aab
+*.keystore
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

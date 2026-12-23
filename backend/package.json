@@ -1,0 +1,12 @@
+{
+  "name": "printqr-backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Node.js Wi-Fi LAN sync server for PrintQR",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  }
+}

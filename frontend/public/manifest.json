@@ -1,0 +1,18 @@
+{
+  "name": "PrintQR — Smart Xerox & Print App",
+  "short_name": "PrintQR",
+  "description": "Scan a shop QR code and send print documents with color, back-to-back, and quantity options — no WhatsApp needed.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6efe4",
+  "theme_color": "#6b4423",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

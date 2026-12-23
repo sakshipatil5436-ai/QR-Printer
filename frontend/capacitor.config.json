@@ -1,0 +1,13 @@
+{
+  "appId": "com.printqr.app",
+  "appName": "PrintQR",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "Camera": {
+      "presentationStyle": "fullscreen"
+    }
+  }
+}

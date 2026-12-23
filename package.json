@@ -1,0 +1,14 @@
+{
+  "name": "printqr",
+  "private": true,
+  "version": "1.0.0",
+  "description": "PrintQR monorepo with separate frontend (React + Capacitor Android) and backend (Node.js LAN sync server)",
+  "scripts": {
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "dev:backend": "npm --prefix backend run dev",
+    "start:backend": "npm --prefix backend start",
+    "cap:sync": "npm --prefix frontend run cap:sync",
+    "cap:open": "npm --prefix frontend run cap:open"
+  }
+}

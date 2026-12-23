@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: printqr
+    runtime: node
+    buildCommand: npm --prefix frontend install && npm --prefix frontend run build
+    startCommand: node backend/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
