@@ -340,4 +340,6 @@ create policy "printqr_files_deny_public" on storage.objects
   for all to anon, authenticated
   using (bucket_id = 'printqr-files' and false)
   with check (bucket_id = 'printqr-files' and false);
-```
+
+-- Reload PostgREST schema cache immediately
+notify pgrst, 'reload schema';
