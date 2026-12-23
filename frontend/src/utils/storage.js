@@ -168,6 +168,10 @@ export function subscribeServerEvents(serverUrl, handlers) {
   let es;
   try {
     es = new EventSource(eventUrl);
+    // Avoid infinite rapid retry spam in dev if backend isn't running yet
+    es.onerror = () => {
+      try { es.close(); } catch { /* ignore */ }
+    };
     es.addEventListener('order_created', (e) => {
       try {
         const data = JSON.parse(e.data);
