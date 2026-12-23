@@ -1,6 +1,7 @@
 import { DEFAULT_RATES, calculateOrderTotal } from './pricing';
 import { saveFileBlob, getFileRecord, deleteFileBlob } from './fileStore';
 import { generateId } from './pdfUtils';
+import { resolveApiBaseUrl } from './apiConfig.js';
 
 const SHOP_KEY = 'printqr_shop_config_v1';
 const ORDERS_KEY = 'printqr_orders_v1';
@@ -160,12 +161,13 @@ export function subscribeSync(onEvent) {
  * Subscribe to real-time SSE notifications from the PrintQR cloud/backend server.
  */
 export function subscribeServerEvents(serverUrl, handlers) {
-  const cleanUrl = serverUrl ? serverUrl.trim().replace(/\/+$/, '') : '';
-  if (!cleanUrl || typeof EventSource === 'undefined') return () => {};
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase === null || typeof EventSource === 'undefined') return () => {};
+  const eventUrl = apiBase ? `${apiBase}/api/events` : '/api/events';
 
   let es;
   try {
-    es = new EventSource(`${cleanUrl}/api/events`);
+    es = new EventSource(eventUrl);
     es.addEventListener('order_created', (e) => {
       try {
         const data = JSON.parse(e.data);
@@ -479,10 +481,10 @@ export async function deleteOrderById(orderId, { serverUrl = '', authToken = '' 
 }
 
 export async function fetchServerOrders(serverUrl, authToken = '') {
-  const cleanUrl = serverUrl ? serverUrl.trim().replace(/\/+$/, '') : '';
-  if (!cleanUrl || !authToken) return null;
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase === null || !authToken) return null;
   try {
-    const res = await fetch(`${cleanUrl}/api/orders`, {
+    const res = await fetch(`${apiBase}/api/orders`, {
       cache: 'no-store',
       headers: { Authorization: `Bearer ${authToken}` },
     });

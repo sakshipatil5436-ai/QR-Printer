@@ -22,6 +22,7 @@ import FilePreviewModal from './components/FilePreviewModal';
 import { createTranslator } from './utils/i18n';
 import { loadSession, clearSession } from './utils/auth';
 import { decodeShopQR } from './utils/qrPayload';
+import { resolveApiBaseUrl } from './utils/apiConfig';
 import {
   loadShopConfig,
   saveShopConfig,
@@ -146,8 +147,8 @@ export default function App() {
 
   // Real-time cloud SSE notifications (works across ANY network: 4G/5G/Wi-Fi)
   useEffect(() => {
-    const activeServerUrl = qrScannedShop?.serverUrl || shop.serverUrl || '';
-    if (!activeServerUrl) return;
+    const activeServerUrl = resolveApiBaseUrl(qrScannedShop?.serverUrl || shop.serverUrl || '');
+    if (activeServerUrl === null) return;
 
     const unsubscribeSse = subscribeServerEvents(activeServerUrl, {
       onOrderCreated: (ord) => {

@@ -380,9 +380,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     // --- Shopkeeper Authentication ---
+    if (req.method === 'GET' && pathname === '/api/auth/status') {
+      return sendJson(res, 200, {
+        ok: true,
+        hasAccounts: shopUsers.length > 0,
+        accountsCount: shopUsers.length,
+      });
+    }
+
     if (req.method === 'POST' && pathname === '/api/auth/register') {
-      const { ownerName, phone, email, shopId, password } = await readJsonBody(req);
+      const { ownerName, shopName, phone, email, shopId, password } = await readJsonBody(req);
       const cleanOwner = String(ownerName || '').trim();
+      const cleanShopName = String(shopName || '').trim();
       const cleanMobile = normalizeMobile(phone);
       const cleanEmail = String(email || '').trim().toLowerCase();
 
@@ -399,6 +408,7 @@ const server = http.createServer(async (req, res) => {
       const newUser = {
         id: `owner_${Date.now()}`,
         ownerName: cleanOwner,
+        shopName: cleanShopName || `${cleanOwner}'s Print Shop`,
         email: cleanEmail,
         phone: cleanMobile,
         shopId: String(shopId || 'SHOP-01').trim().toUpperCase(),
@@ -418,6 +428,7 @@ const server = http.createServer(async (req, res) => {
         user: {
           id: newUser.id,
           ownerName: newUser.ownerName,
+          shopName: newUser.shopName,
           email: newUser.email,
           phone: newUser.phone,
           shopId: newUser.shopId,
@@ -456,6 +467,7 @@ const server = http.createServer(async (req, res) => {
         user: {
           id: user.id,
           ownerName: user.ownerName,
+          shopName: user.shopName || '',
           email: user.email,
           phone: user.phone,
           shopId: user.shopId,

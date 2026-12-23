@@ -1,3 +1,5 @@
+import { resolveApiBaseUrl } from './apiConfig.js';
+
 const USERS_KEY = 'printqr_shop_users_v2';
 const SESSION_KEY = 'printqr_shop_session_v2';
 
@@ -19,7 +21,6 @@ export function isValidEmail(email) {
   const clean = String(email || '').trim().toLowerCase();
   if (!clean) return false;
   if (!EMAIL_EXT_REGEX.test(clean)) return false;
-  // Require no consecutive dots and non-empty domain extension (e.g. .com, .in, .co.in)
   if (clean.includes('..')) return false;
   return true;
 }
@@ -89,6 +90,19 @@ export function hasRegisteredShopkeeper() {
   return loadUsers().length > 0;
 }
 
+export async function checkServerAuthStatus(serverUrl = '') {
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase === null) return { reachable: false, hasAccounts: hasRegisteredShopkeeper() };
+  try {
+    const res = await fetch(`${apiBase}/api/auth/status`, { cache: 'no-store' });
+    if (!res.ok) return { reachable: false, hasAccounts: hasRegisteredShopkeeper() };
+    const data = await res.json();
+    return { reachable: true, hasAccounts: Boolean(data.hasAccounts) || hasRegisteredShopkeeper() };
+  } catch {
+    return { reachable: false, hasAccounts: hasRegisteredShopkeeper() };
+  }
+}
+
 export function loadSession() {
   try {
     const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
@@ -114,10 +128,10 @@ function persistSession(session, remember = true) {
 
 export async function clearSession(serverUrl = '') {
   const current = loadSession();
-  const cleanUrl = serverUrl ? serverUrl.trim().replace(/\/+$/, '') : '';
-  if (cleanUrl && current?.token) {
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase !== null && current?.token) {
     try {
-      await fetch(`${cleanUrl}/api/auth/logout`, {
+      await fetch(`${apiBase}/api/auth/logout`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${current.token}` },
       });
@@ -149,11 +163,11 @@ export async function loginShopkeeper({ identifier, password, remember = true, s
     return { ok: false, field: 'password', errorCode: 'passwordRequired' };
   }
 
-  // Try optional backend LAN server first if configured
-  const cleanUrl = serverUrl ? serverUrl.trim().replace(/\/+$/, '') : '';
-  if (cleanUrl) {
+  // ALWAYS try central backend first so a shopkeeper can Sign In from ANY device/browser!
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase !== null) {
     try {
-      const res = await fetch(`${cleanUrl}/api/auth/login`, {
+      const res = await fetch(`${apiBase}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: isEmailInput ? cleanEmail : cleanMobile, password: cleanPass }),
@@ -171,13 +185,49 @@ export async function loginShopkeeper({ identifier, password, remember = true, s
           viaServer: true,
         };
         persistSession(session, remember);
-        return { ok: true, session };
-      } else if (res.status === 401 || res.status === 404) {
-        const errData = await res.json().catch(() => ({}));
-        return { ok: false, errorCode: errData.errorCode || 'invalidCredentials', error: errData.error };
+
+        // Cache locally so offline sign-in on this device also works later
+        const users = loadUsers();
+        if (!users.some((u) => u.email === data.user.email)) {
+          const salt = makeSalt();
+          const passwordHash = await hashPassword(cleanPass, salt);
+          saveUsers([
+            ...users,
+            {
+              id: data.user.id,
+              ownerName: data.user.ownerName,
+              email: data.user.email,
+              phone: data.user.phone,
+              shopId: data.user.shopId || '',
+              salt,
+              passwordHash,
+              createdAt: Date.now(),
+            },
+          ]);
+        }
+
+        const shopPatch = data.user.shopName
+          ? {
+              shopName: data.user.shopName,
+              shopId: data.user.shopId || 'SHOP-01',
+              phone: data.user.phone,
+            }
+          : null;
+
+        return { ok: true, session, shopPatch };
+      } else if (res.status === 401 || res.status === 404 || res.status === 400) {
+        // Server responded authoritatively — still check local cache only for offline-registered accounts
+        const users = loadUsers();
+        const localMatch = users.find((u) =>
+          isEmailInput ? u.email === cleanEmail : u.phone === cleanMobile
+        );
+        if (!localMatch) {
+          const errData = await res.json().catch(() => ({}));
+          return { ok: false, errorCode: errData.errorCode || 'invalidCredentials', error: errData.error };
+        }
       }
     } catch {
-      // LAN server unreachable, fall through to local auth
+      // Backend unreachable — fall back to local cache
     }
   }
 
@@ -209,7 +259,7 @@ export async function loginShopkeeper({ identifier, password, remember = true, s
     viaServer: false,
   };
   persistSession(session, remember);
-  return { ok: true, session };
+  return { ok: true, session, shopPatch: null };
 }
 
 export async function registerShopkeeper({
@@ -253,23 +303,19 @@ export async function registerShopkeeper({
     return { ok: false, fieldErrors };
   }
 
-  const users = loadUsers();
-  if (users.some((u) => u.email === cleanEmail)) {
-    return { ok: false, fieldErrors: { email: 'emailAlreadyExists' } };
-  }
-  if (users.some((u) => u.phone === cleanMobile)) {
-    return { ok: false, fieldErrors: { phone: 'mobileAlreadyExists' } };
-  }
-
   const generatedShopId =
     (cleanShopName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'SHOP') +
     '-' +
     String(Math.floor(100 + Math.random() * 900));
 
-  const cleanUrl = serverUrl ? serverUrl.trim().replace(/\/+$/, '') : '';
-  if (cleanUrl) {
+  // Register on central backend first so this account works from ANY device/browser!
+  let serverToken = '';
+  let serverUserId = '';
+  let viaServer = false;
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase !== null) {
     try {
-      const res = await fetch(`${cleanUrl}/api/auth/register`, {
+      const res = await fetch(`${apiBase}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -281,19 +327,41 @@ export async function registerShopkeeper({
           password: cleanPass,
         }),
       });
-      if (!res.ok && res.status === 409) {
+      if (res.ok) {
+        const data = await res.json();
+        serverToken = data.token || '';
+        serverUserId = data.user?.id || '';
+        viaServer = true;
+      } else if (res.status === 409) {
         const errData = await res.json().catch(() => ({}));
-        return { ok: false, error: errData.error || 'Email or mobile already registered.' };
+        const msg = String(errData.error || '');
+        if (/email/i.test(msg)) return { ok: false, fieldErrors: { email: 'emailAlreadyExists' } };
+        if (/mobile/i.test(msg)) return { ok: false, fieldErrors: { phone: 'mobileAlreadyExists' } };
+        return { ok: false, error: msg || 'Email or mobile already registered.' };
+      } else if (res.status === 400) {
+        const errData = await res.json().catch(() => ({}));
+        return { ok: false, error: errData.error || 'Invalid registration details.' };
       }
     } catch {
-      // continue locally
+      // backend offline — fall back to local registration
+    }
+  }
+
+  // Only block local duplicates if not already validated by central server
+  const users = loadUsers();
+  if (!viaServer) {
+    if (users.some((u) => u.email === cleanEmail)) {
+      return { ok: false, fieldErrors: { email: 'emailAlreadyExists' } };
+    }
+    if (users.some((u) => u.phone === cleanMobile)) {
+      return { ok: false, fieldErrors: { phone: 'mobileAlreadyExists' } };
     }
   }
 
   const salt = makeSalt();
   const passwordHash = await hashPassword(cleanPass, salt);
   const newUser = {
-    id: `owner_${Date.now()}`,
+    id: serverUserId || `owner_${Date.now()}`,
     ownerName: cleanOwner,
     email: cleanEmail,
     phone: cleanMobile,
@@ -303,7 +371,9 @@ export async function registerShopkeeper({
     createdAt: Date.now(),
   };
 
-  saveUsers([...users, newUser]);
+  // Update or insert local cache
+  const nextUsers = [...users.filter((u) => u.email !== cleanEmail && u.phone !== cleanMobile), newUser];
+  saveUsers(nextUsers);
 
   const session = {
     userId: newUser.id,
@@ -311,8 +381,9 @@ export async function registerShopkeeper({
     email: newUser.email,
     phone: newUser.phone,
     shopId: newUser.shopId,
+    token: serverToken,
     loginAt: Date.now(),
-    viaServer: false,
+    viaServer,
   };
   persistSession(session, remember);
   return {
@@ -328,34 +399,41 @@ export async function changeShopkeeperPassword({ email, currentPassword, newPass
     return { ok: false, errorCode: 'passwordMin6', error: 'New password must be at least 6 characters.' };
   }
 
-  const users = loadUsers();
-  const idx = users.findIndex((u) => u.email === cleanEmail);
-  if (idx === -1) {
-    return { ok: false, errorCode: 'notRegistered', error: 'Account not found.' };
-  }
-
-  const user = users[idx];
-  const oldHash = await hashPassword(String(currentPassword || ''), user.salt);
-  if (oldHash !== user.passwordHash) {
-    return { ok: false, errorCode: 'wrongPassword', error: 'Current password is incorrect.' };
-  }
-
-  const newSalt = makeSalt();
-  const newHash = await hashPassword(newPassword, newSalt);
-  users[idx] = { ...user, salt: newSalt, passwordHash: newHash };
-  saveUsers(users);
-
-  const cleanUrl = serverUrl ? serverUrl.trim().replace(/\/+$/, '') : '';
-  if (cleanUrl) {
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  const session = loadSession();
+  if (apiBase !== null) {
     try {
-      await fetch(`${cleanUrl}/api/auth/change-password`, {
+      const headers = { 'Content-Type': 'application/json' };
+      if (session?.token) headers.Authorization = `Bearer ${session.token}`;
+      const res = await fetch(`${apiBase}/api/auth/change-password`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ email: cleanEmail, currentPassword, newPassword }),
       });
+      if (res.status === 401) {
+        return { ok: false, errorCode: 'wrongPassword', error: 'Current password is incorrect.' };
+      }
+      if (!res.ok && res.status === 400) {
+        const d = await res.json().catch(() => ({}));
+        return { ok: false, error: d.error || 'Could not update password.' };
+      }
     } catch {
-      // ignore offline
+      // fall through to local update
     }
+  }
+
+  const users = loadUsers();
+  const idx = users.findIndex((u) => u.email === cleanEmail);
+  if (idx !== -1) {
+    const user = users[idx];
+    const oldHash = await hashPassword(String(currentPassword || ''), user.salt);
+    if (oldHash !== user.passwordHash) {
+      return { ok: false, errorCode: 'wrongPassword', error: 'Current password is incorrect.' };
+    }
+    const newSalt = makeSalt();
+    const newHash = await hashPassword(newPassword, newSalt);
+    users[idx] = { ...user, salt: newSalt, passwordHash: newHash };
+    saveUsers(users);
   }
 
   return { ok: true };

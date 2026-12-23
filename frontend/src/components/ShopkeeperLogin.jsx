@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Lock,
   LogIn,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   hasRegisteredShopkeeper,
+  checkServerAuthStatus,
   loginShopkeeper,
   registerShopkeeper,
 } from '../utils/auth';
@@ -24,9 +25,23 @@ export default function ShopkeeperLogin({
   onGoCustomer,
   t,
 }) {
-  const registeredExists = hasRegisteredShopkeeper();
-  // Default to Register if NO shop account exists yet (without register, no login!)
-  const [mode, setMode] = useState(() => (registeredExists ? 'login' : 'register'));
+  const [registeredExists, setRegisteredExists] = useState(() => hasRegisteredShopkeeper());
+  // Default to Sign In if any account exists locally OR on the central server; otherwise Register
+  const [mode, setMode] = useState(() => (hasRegisteredShopkeeper() ? 'login' : 'register'));
+
+  useEffect(() => {
+    let active = true;
+    checkServerAuthStatus(shop?.serverUrl || '').then((status) => {
+      if (!active) return;
+      if (status.hasAccounts) {
+        setRegisteredExists(true);
+        setMode('login');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [shop?.serverUrl]);
 
   // Shared fields
   const [identifier, setIdentifier] = useState(''); // login: email or 10-digit mobile
@@ -89,7 +104,7 @@ export default function ShopkeeperLogin({
           }
           return;
         }
-        onLoginSuccess(res.session, null);
+        onLoginSuccess(res.session, res.shopPatch || null);
       } else {
         const res = await registerShopkeeper({
           ownerName,
