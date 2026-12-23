@@ -26,6 +26,7 @@ export default function ShopkeeperLogin({
 }) {
   const [registeredExists, setRegisteredExists] = useState(() => hasRegisteredShopkeeper());
   const [serverOnline, setServerOnline] = useState(true);
+  const [needsSchema, setNeedsSchema] = useState(false);
   const [mode, setMode] = useState(() => (hasRegisteredShopkeeper() ? 'login' : 'register'));
 
   // Exact fields: Shop Name, Shopkeeper Name, Mobile Number (10 digits), Password, Confirm Password
@@ -45,6 +46,7 @@ export default function ShopkeeperLogin({
     checkServerAuthStatus(shop?.serverUrl || '').then((status) => {
       if (!active) return;
       setServerOnline(status.reachable);
+      setNeedsSchema(Boolean(status.needsSchema));
       if (status.hasAccounts) {
         setRegisteredExists(true);
         setMode('login');
@@ -199,7 +201,11 @@ export default function ShopkeeperLogin({
             }}
           >
             <AlertCircle size={14} style={{ flexShrink: 0 }} />
-            <span>Offline/local mode: link Render backend URL in Settings for cross-device login.</span>
+            <span>
+              {needsSchema
+                ? 'Supabase table missing: run supabase/schema.sql once in Supabase SQL Editor.'
+                : 'Offline/local mode: check Supabase SQL setup or server URL.'}
+            </span>
           </div>
         )}
 
