@@ -16,7 +16,6 @@
     "@capacitor/android": "^9.2.1",
     "@capacitor/cli": "^9.2.1",
     "@capacitor/core": "^9.2.1",
-    "@supabase/supabase-js": "^2.121.0",
     "html5-qrcode": "^2.3.9",
     "lucide-react": "^1.96.0",
     "pdf-lib": "^1.17.1",

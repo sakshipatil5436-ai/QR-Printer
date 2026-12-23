@@ -2,9 +2,17 @@ services:
   - type: web
     name: printqr
     runtime: node
-    buildCommand: npm --prefix frontend install && npm --prefix frontend run build
+    buildCommand: npm --prefix backend install && npm --prefix frontend install && npm --prefix frontend run build
     startCommand: node backend/index.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: printqr-files
+      - key: SIGNING_SECRET
+        generateValue: true

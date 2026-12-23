@@ -2,11 +2,9 @@ import { DEFAULT_RATES, calculateOrderTotal } from './pricing';
 import { saveFileBlob, getFileRecord, deleteFileBlob } from './fileStore';
 import { generateId } from './pdfUtils';
 import { resolveApiBaseUrl } from './apiConfig.js';
-import { supabase, isSupabaseConfigured, STORAGE_BUCKET } from './supabaseClient.js';
 
 const SHOP_KEY = 'printqr_shop_config_v1';
 const ORDERS_KEY = 'printqr_orders_v1';
-const TOKEN_SEQ_KEY = 'printqr_token_seq_v1';
 const CHANNEL_NAME = 'printqr_live_sync';
 
 export const RETENTION_MINUTES = 60;
@@ -45,35 +43,7 @@ const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(C
 export function normalizeOrderStatus(st) {
   const upper = String(st || 'WAITING').toUpperCase();
   if (upper === 'PENDING') return 'WAITING';
-  if (ORDER_STATUS[upper]) return upper;
-  return 'WAITING';
-}
-
-function rowToOrder(row) {
-  if (!row) return null;
-  return normalizeOrder({
-    id: row.id,
-    token: row.token,
-    shopId: row.shop_id,
-    shopName: row.shop_name,
-    customerName: row.customer_name,
-    customerPhone: row.customer_phone || '',
-    overallNote: row.overall_note || '',
-    items: Array.isArray(row.items) ? row.items : [],
-    totalAmount: Number(row.total_amount) || 0,
-    totalSheets: Number(row.total_sheets) || 0,
-    totalPages: Number(row.total_pages) || 0,
-    status: row.status,
-    statusReason: row.status_reason || '',
-    isPaid: Boolean(row.is_paid),
-    visibilityMinutes: row.visibility_minutes || RETENTION_MINUTES,
-    expiresAt: Number(row.expires_at),
-    fileExpired: Boolean(row.file_expired),
-    statusHistory: Array.isArray(row.status_history) ? row.status_history : [],
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
-    syncedViaSupabase: true,
-  });
+  return ORDER_STATUS[upper] ? upper : 'WAITING';
 }
 
 function normalizeOrder(ord) {
@@ -83,9 +53,7 @@ function normalizeOrder(ord) {
   const isExpired = Boolean(ord.fileExpired) || now >= expiresAt;
   const items = (ord.items || []).map((doc) => {
     let docStatus = String(doc.docStatus || '').toUpperCase();
-    if (!DOC_STATUS[docStatus]) {
-      docStatus = isExpired ? 'EXPIRED' : 'AVAILABLE';
-    }
+    if (!DOC_STATUS[docStatus]) docStatus = isExpired ? 'EXPIRED' : 'AVAILABLE';
     if ((doc.expiresAt && now >= doc.expiresAt && docStatus !== 'DELETED') || (isExpired && docStatus !== 'DELETED')) {
       docStatus = 'EXPIRED';
     }
@@ -119,7 +87,7 @@ export function loadShopConfig() {
   }
 }
 
-export function saveShopConfig(config) {
+export function saveShopConfig(config, authToken = '') {
   const clean = {
     ...DEFAULT_SHOP,
     ...config,
@@ -131,42 +99,36 @@ export function saveShopConfig(config) {
   localStorage.setItem(SHOP_KEY, JSON.stringify(clean));
   broadcast({ type: 'SHOP_UPDATED', shop: clean });
 
-  // Sync shop profile/rates/open status to Supabase cloud
-  if (isSupabaseConfigured && supabase) {
-    supabase
-      .from('shops')
-      .update({
-        shop_name: clean.shopName,
-        address: clean.address || '',
-        is_open: clean.isOpen !== false,
+  // Sync updated shop info/rates through authenticated Node.js backend ONLY
+  const apiBase = resolveApiBaseUrl(clean.serverUrl);
+  if (apiBase !== null && authToken) {
+    fetch(`${apiBase}/api/shops/me`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        shopName: clean.shopName,
+        address: clean.address,
+        isOpen: clean.isOpen,
         rates: clean.rates,
-      })
-      .eq('shop_id', clean.shopId)
-      .then(() => {})
-      .catch(() => {});
+      }),
+    }).catch(() => {});
   }
 
   return clean;
 }
 
-export async function fetchShopByCode(shopId) {
-  if (!shopId || !isSupabaseConfigured || !supabase) return null;
+export async function fetchShopByCode(shopId, serverUrl = '') {
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (!shopId || apiBase === null) return null;
   try {
-    const { data: row, error } = await supabase
-      .from('shops')
-      .select('shop_id, shop_name, phone, address, is_open, rates')
-      .eq('shop_id', String(shopId).trim().toUpperCase())
-      .maybeSingle();
-    if (error || !row) return null;
-    return {
-      shopId: row.shop_id,
-      shopName: row.shop_name,
-      phone: row.phone || '',
-      address: row.address || '',
-      isOpen: row.is_open !== false,
-      defaultVisibilityMinutes: RETENTION_MINUTES,
-      rates: { ...DEFAULT_RATES, ...(row.rates || {}) },
-    };
+    const res = await fetch(`${apiBase}/api/shops/${encodeURIComponent(shopId)}`, { cache: 'no-store' });
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || !ct.includes('application/json')) return null;
+    const data = await res.json();
+    return data?.ok ? data.shop : null;
   } catch {
     return null;
   }
@@ -187,19 +149,10 @@ export function saveOrders(orders) {
   localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
 }
 
-function getNextToken() {
-  const current = Number(localStorage.getItem(TOKEN_SEQ_KEY)) || 100;
-  const next = current + 1;
-  localStorage.setItem(TOKEN_SEQ_KEY, String(next));
-  return `P-${next}`;
-}
-
 export function broadcast(payload) {
   try {
     channel?.postMessage(payload);
-  } catch {
-    // ignore
-  }
+  } catch { /* ignore */ }
 }
 
 export function subscribeSync(onEvent) {
@@ -207,11 +160,8 @@ export function subscribeSync(onEvent) {
     if (event?.data) onEvent(event.data);
   };
   const handleStorage = (event) => {
-    if (event.key === ORDERS_KEY) {
-      onEvent({ type: 'ORDERS_REPLACED', orders: loadOrders() });
-    } else if (event.key === SHOP_KEY) {
-      onEvent({ type: 'SHOP_UPDATED', shop: loadShopConfig() });
-    }
+    if (event.key === ORDERS_KEY) onEvent({ type: 'ORDERS_REPLACED', orders: loadOrders() });
+    else if (event.key === SHOP_KEY) onEvent({ type: 'SHOP_UPDATED', shop: loadShopConfig() });
   };
   channel?.addEventListener('message', handleMessage);
   window.addEventListener('storage', handleStorage);
@@ -221,51 +171,11 @@ export function subscribeSync(onEvent) {
   };
 }
 
-/**
- * Subscribe to real-time updates from Supabase Postgres (works on ANY 4G/5G/Wi-Fi!)
- * with fallback to SSE on optional Node.js server.
- */
-export function subscribeSupabaseOrders(shopId, handlers) {
-  if (!isSupabaseConfigured || !supabase) return () => {};
-  const channelName = `printqr_orders_${shopId || 'all'}_${Date.now()}`;
-  const sub = supabase
-    .channel(channelName)
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'print_orders',
-        ...(shopId ? { filter: `shop_id=eq.${shopId}` } : {}),
-      },
-      (payload) => {
-        if (payload.eventType === 'INSERT' && payload.new) {
-          handlers.onOrderCreated?.(rowToOrder(payload.new));
-        } else if (payload.eventType === 'UPDATE' && payload.new) {
-          const ord = rowToOrder(payload.new);
-          if (ord.fileExpired && !payload.old?.file_expired) {
-            handlers.onDocExpired?.(ord);
-          } else {
-            handlers.onOrderUpdated?.(ord);
-          }
-        } else if (payload.eventType === 'DELETE' && payload.old?.id) {
-          handlers.onOrderDeleted?.(payload.old.id);
-        }
-      }
-    )
-    .subscribe();
-
-  return () => {
-    try {
-      supabase.removeChannel(sub);
-    } catch { /* ignore */ }
-  };
-}
-
-export function subscribeServerEvents(serverUrl, handlers) {
+export function subscribeServerEvents(serverUrl, shopId, handlers) {
   const apiBase = resolveApiBaseUrl(serverUrl);
   if (apiBase === null || typeof EventSource === 'undefined') return () => {};
-  const eventUrl = apiBase ? `${apiBase}/api/events` : '/api/events';
+  const qs = shopId ? `?shopId=${encodeURIComponent(shopId)}` : '';
+  const eventUrl = apiBase ? `${apiBase}/api/events${qs}` : `/api/events${qs}`;
 
   let es;
   try {
@@ -306,35 +216,26 @@ export function subscribeServerEvents(serverUrl, handlers) {
   };
 }
 
-export async function fetchSupabaseOrders(shopId) {
-  if (!isSupabaseConfigured || !supabase || !shopId) return null;
-  try {
-    const { data, error } = await supabase
-      .from('print_orders')
-      .select('*')
-      .eq('shop_id', String(shopId).toUpperCase())
-      .order('created_at', { ascending: false });
-    if (error || !Array.isArray(data)) return null;
-    return data.map(rowToOrder);
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchServerOrders(serverUrl, authToken = '') {
-  const apiBase = resolveApiBaseUrl(serverUrl);
-  if (apiBase === null || !authToken) return null;
-  try {
-    const res = await fetch(`${apiBase}/api/orders`, {
-      cache: 'no-store',
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return Array.isArray(data.orders) ? data.orders.map(normalizeOrder) : null;
-  } catch {
-    return null;
-  }
+function uploadFileWithProgress(url, file, headers, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.timeout = 0; // Supports any file size on slow mobile data
+    for (const [k, v] of Object.entries(headers || {})) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) onProgress(evt.loaded, evt.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try { resolve(JSON.parse(xhr.responseText || '{}')); } catch { resolve({}); }
+      } else {
+        reject(new Error(`Upload failed (HTTP ${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error while uploading file'));
+    xhr.onabort = () => reject(new Error('Upload cancelled'));
+    xhr.send(file);
+  });
 }
 
 export async function submitOrder({
@@ -349,10 +250,10 @@ export async function submitOrder({
     throw new Error('This shop is currently closed and not accepting orders.');
   }
 
-  const token = getNextToken();
   const orderId = generateId('ord');
   const rates = shop.rates || DEFAULT_RATES;
   const calc = calculateOrderTotal(draftItems, rates);
+  const apiBase = resolveApiBaseUrl(shop.serverUrl);
   const now = Date.now();
   const expiresAt = now + RETENTION_MS;
   const totalBytesAll = draftItems.reduce((sum, it) => sum + (it.file?.size || it.size || 0), 0);
@@ -363,55 +264,47 @@ export async function submitOrder({
     const item = draftItems[i];
     const fileId = item.fileId || generateId('file');
     const breakdown = calc.breakdown[i];
-    const ext = (item.name.split('.').pop() || 'bin').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-    const storagePath = `${shop.shopId}/${orderId}/${fileId}.${ext}`;
 
-    if (item.file) {
-      await saveFileBlob(fileId, item.file);
-    }
+    if (item.file) await saveFileBlob(fileId, item.file);
 
+    let storagePath = '';
     let docStatus = DOC_STATUS.AVAILABLE;
-    let uploadedViaSupabase = false;
+    let docExpiresAt = expiresAt;
+    let uploadedViaServer = false;
 
-    // 1. Upload directly to Supabase Storage (private bucket, works from ANY 4G/5G network!)
-    if (isSupabaseConfigured && supabase && item.file) {
-      onProgress?.({
-        fileName: item.name,
-        fileIndex: i + 1,
-        totalFiles: draftItems.length,
-        loaded: completedBytesAll,
-        total: Math.max(1, totalBytesAll),
-        percent: Math.min(95, Math.round(((completedBytesAll + item.file.size * 0.2) / Math.max(1, totalBytesAll)) * 100)),
-      });
-
-      const { error: upErr } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(storagePath, item.file, {
-          contentType: item.type || 'application/octet-stream',
-          upsert: true,
-        });
-
-      if (!upErr) {
-        uploadedViaSupabase = true;
-        docStatus = DOC_STATUS.AVAILABLE;
-        completedBytesAll += item.file.size || 0;
-        onProgress?.({
-          fileName: item.name,
-          fileIndex: i + 1,
-          totalFiles: draftItems.length,
-          loaded: completedBytesAll,
-          total: Math.max(1, totalBytesAll),
-          percent: Math.min(100, Math.round((completedBytesAll / Math.max(1, totalBytesAll)) * 100)),
-        });
-      } else {
-        console.warn('Supabase storage upload warning:', upErr.message);
-      }
+    if (apiBase !== null && item.file) {
+      const targetUrl = `${apiBase}/api/files?id=${encodeURIComponent(fileId)}&name=${encodeURIComponent(item.name)}&shopId=${encodeURIComponent(shop.shopId)}`;
+      const data = await uploadFileWithProgress(
+        targetUrl,
+        item.file,
+        {
+          'Content-Type': item.type || 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(item.name),
+          'X-File-Id': fileId,
+          'X-Shop-Id': shop.shopId,
+        },
+        (loaded, total) => {
+          onProgress?.({
+            fileName: item.name,
+            fileIndex: i + 1,
+            totalFiles: draftItems.length,
+            loaded: completedBytesAll + loaded,
+            total: Math.max(1, totalBytesAll || total),
+            percent: Math.min(100, Math.round(((completedBytesAll + loaded) / Math.max(1, totalBytesAll || total)) * 100)),
+          });
+        }
+      );
+      completedBytesAll += item.file.size || item.size || 0;
+      storagePath = data.storagePath || '';
+      docStatus = data.docStatus || DOC_STATUS.UPLOADED;
+      if (data.expiresAt) docExpiresAt = data.expiresAt;
+      uploadedViaServer = true;
     }
 
     uploadedDocs.push({
       id: item.id,
       fileId,
-      storagePath: uploadedViaSupabase ? storagePath : '',
+      storagePath,
       name: item.name,
       type: item.type,
       size: item.size,
@@ -430,15 +323,15 @@ export async function submitOrder({
       note: item.note || '',
       price: breakdown.total,
       docStatus,
-      expiresAt,
+      expiresAt: docExpiresAt,
       deletedAt: null,
-      uploadedViaSupabase,
+      uploadedViaServer,
     });
   }
 
   let order = {
     id: orderId,
-    token,
+    token: `P-${Math.floor(100 + Math.random() * 900)}`,
     shopId: shop.shopId,
     shopName: shop.shopName,
     customerName: customerName.trim(),
@@ -459,35 +352,17 @@ export async function submitOrder({
     statusHistory: [{ status: ORDER_STATUS.WAITING, at: now, note: 'Order submitted' }],
   };
 
-  // Save order record to Supabase Postgres
-  if (isSupabaseConfigured && supabase) {
-    const { error: insErr } = await supabase.from('print_orders').insert({
-      id: order.id,
-      token: order.token,
-      shop_id: order.shopId,
-      shop_name: order.shopName,
-      customer_name: order.customerName,
-      customer_phone: order.customerPhone,
-      overall_note: order.overallNote,
-      items: order.items,
-      total_amount: order.totalAmount,
-      total_sheets: order.totalSheets,
-      total_pages: order.totalPages,
-      status: order.status,
-      status_reason: '',
-      is_paid: false,
-      visibility_minutes: RETENTION_MINUTES,
-      expires_at: expiresAt,
-      file_expired: false,
-      status_history: order.statusHistory,
-      created_at: now,
-      updated_at: now,
+  if (apiBase !== null) {
+    const res = await fetch(`${apiBase}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(order),
     });
-    if (!insErr) {
-      order.syncedViaSupabase = true;
-    } else {
-      console.warn('Supabase order insert warning:', insErr.message);
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || !ct.includes('application/json')) {
+      throw new Error('Could not submit order to server.');
     }
+    order = normalizeOrder(await res.json());
   }
 
   const orders = [order, ...loadOrders()];
@@ -497,113 +372,103 @@ export async function submitOrder({
 }
 
 export async function updateOrderStatus(orderId, patch, { serverUrl = '', authToken = '' } = {}) {
-  const now = Date.now();
-  const current = loadOrders().find((o) => o.id === orderId);
-  const nextHistory = Array.isArray(current?.statusHistory) ? [...current.statusHistory] : [];
-  if (patch.status && patch.status !== current?.status) {
-    nextHistory.push({ status: patch.status, at: now, note: patch.statusReason || '' });
-  }
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  let serverUpdated = null;
 
-  if (isSupabaseConfigured && supabase) {
-    const dbPatch = { updated_at: now };
-    if (patch.status) {
-      dbPatch.status = patch.status;
-      dbPatch.status_history = nextHistory;
-    }
-    if (typeof patch.statusReason === 'string') dbPatch.status_reason = patch.statusReason.trim();
-    if (typeof patch.isPaid === 'boolean') dbPatch.is_paid = patch.isPaid;
-
-    await supabase.from('print_orders').update(dbPatch).eq('id', orderId).then(() => {}).catch(() => {});
-  } else {
-    const cleanUrl = serverUrl ? serverUrl.trim().replace(/\/+$/, '') : '';
-    if (cleanUrl) {
+  if (apiBase !== null) {
+    try {
       const headers = { 'Content-Type': 'application/json' };
       if (authToken) headers.Authorization = `Bearer ${authToken}`;
-      await fetch(`${cleanUrl}/api/orders/${encodeURIComponent(orderId)}`, {
+      const res = await fetch(`${apiBase}/api/orders/${encodeURIComponent(orderId)}`, {
         method: 'PATCH',
         headers,
         body: JSON.stringify(patch),
-      }).catch(() => {});
-    }
+      });
+      if (res.ok) serverUpdated = normalizeOrder(await res.json());
+    } catch { /* fall through */ }
   }
 
-  const orders = loadOrders().map((ord) =>
-    ord.id === orderId
-      ? normalizeOrder({ ...ord, ...patch, statusHistory: nextHistory, updatedAt: now })
-      : ord
-  );
+  const orders = loadOrders().map((ord) => {
+    if (ord.id !== orderId) return ord;
+    if (serverUpdated) return serverUpdated;
+    const now = Date.now();
+    const nextHistory = Array.isArray(ord.statusHistory) ? [...ord.statusHistory] : [];
+    if (patch.status && patch.status !== ord.status) {
+      nextHistory.push({ status: patch.status, at: now, note: patch.statusReason || '' });
+    }
+    return normalizeOrder({ ...ord, ...patch, statusHistory: nextHistory, updatedAt: now });
+  });
   saveOrders(orders);
-  const updated = orders.find((o) => o.id === orderId);
-  broadcast({ type: 'ORDER_UPDATED', order: updated });
+  broadcast({ type: 'ORDER_UPDATED', order: orders.find((o) => o.id === orderId) });
   return orders;
 }
 
-export async function deleteOrderDocuments(orderId) {
+export async function deleteOrderDocuments(orderId, { serverUrl = '', authToken = '' } = {}) {
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase !== null && authToken) {
+    try {
+      await fetch(`${apiBase}/api/orders/${encodeURIComponent(orderId)}/documents`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+    } catch { /* ignore */ }
+  }
+
   const now = Date.now();
-  const target = loadOrders().find((o) => o.id === orderId);
-  const pathsToRemove = [];
-
-  if (target) {
-    for (const doc of target.items || []) {
-      if (doc.fileId) await deleteFileBlob(doc.fileId);
-      if (doc.storagePath) pathsToRemove.push(doc.storagePath);
+  const orders = [];
+  for (const ord of loadOrders()) {
+    if (ord.id === orderId) {
+      for (const doc of ord.items || []) if (doc.fileId) await deleteFileBlob(doc.fileId);
+      orders.push({
+        ...ord,
+        fileExpired: true,
+        updatedAt: now,
+        items: (ord.items || []).map((d) => ({ ...d, docStatus: DOC_STATUS.DELETED, deletedAt: now })),
+      });
+    } else {
+      orders.push(ord);
     }
   }
-
-  if (isSupabaseConfigured && supabase) {
-    if (pathsToRemove.length > 0) {
-      await supabase.storage.from(STORAGE_BUCKET).remove(pathsToRemove).catch(() => {});
-    }
-    if (target) {
-      const updatedItems = (target.items || []).map((d) => ({
-        ...d,
-        docStatus: DOC_STATUS.DELETED,
-        deletedAt: now,
-      }));
-      await supabase
-        .from('print_orders')
-        .update({ file_expired: true, items: updatedItems, updated_at: now })
-        .eq('id', orderId)
-        .catch(() => {});
-    }
-  }
-
-  const orders = loadOrders().map((ord) =>
-    ord.id === orderId
-      ? {
-          ...ord,
-          fileExpired: true,
-          updatedAt: now,
-          items: (ord.items || []).map((d) => ({ ...d, docStatus: DOC_STATUS.DELETED, deletedAt: now })),
-        }
-      : ord
-  );
   saveOrders(orders);
   broadcast({ type: 'ORDERS_REPLACED', orders });
   return orders;
 }
 
-export async function deleteOrderById(orderId) {
+export async function deleteOrderById(orderId, { serverUrl = '', authToken = '' } = {}) {
   const target = loadOrders().find((o) => o.id === orderId);
-  const pathsToRemove = [];
-  if (target) {
-    for (const doc of target.items || []) {
-      if (doc.fileId) await deleteFileBlob(doc.fileId);
-      if (doc.storagePath) pathsToRemove.push(doc.storagePath);
-    }
-  }
+  if (target) for (const doc of target.items || []) if (doc.fileId) await deleteFileBlob(doc.fileId);
 
-  if (isSupabaseConfigured && supabase) {
-    if (pathsToRemove.length > 0) {
-      await supabase.storage.from(STORAGE_BUCKET).remove(pathsToRemove).catch(() => {});
-    }
-    await supabase.from('print_orders').delete().eq('id', orderId).catch(() => {});
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase !== null && authToken) {
+    try {
+      await fetch(`${apiBase}/api/orders/${encodeURIComponent(orderId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+    } catch { /* ignore */ }
   }
 
   const next = loadOrders().filter((o) => o.id !== orderId);
   saveOrders(next);
   broadcast({ type: 'ORDER_DELETED', orderId });
   return next;
+}
+
+export async function fetchServerOrders(serverUrl, authToken = '') {
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase === null || !authToken) return null;
+  try {
+    const res = await fetch(`${apiBase}/api/orders`, {
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || !ct.includes('application/json')) return null;
+    const data = await res.json();
+    return Array.isArray(data.orders) ? data.orders.map(normalizeOrder) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function testServerConnection(serverUrl) {
@@ -620,10 +485,9 @@ export async function testServerConnection(serverUrl) {
 }
 
 /**
- * Generates a short-lived signed download URL (120s TTL) from private Supabase Storage
- * and strictly blocks expired/deleted documents!
+ * Fetches a short-lived signed download URL (<= 120s TTL) ONLY through the authenticated backend.
  */
-export async function resolveDocumentUrl(docItem, { download = false } = {}) {
+export async function resolveDocumentUrl(docItem, { serverUrl = '', authToken = '', download = false } = {}) {
   const now = Date.now();
   if (
     docItem.docStatus === DOC_STATUS.EXPIRED ||
@@ -633,41 +497,29 @@ export async function resolveDocumentUrl(docItem, { download = false } = {}) {
     return { expired: true, error: 'Expired – Document Automatically Deleted' };
   }
 
-  // 1. Short-lived signed URL from private Supabase Storage (max 2 minutes, never past 1-hour expiry)
-  if (isSupabaseConfigured && supabase && docItem.storagePath) {
-    const remainingSec = docItem.expiresAt
-      ? Math.max(1, Math.min(120, Math.floor((docItem.expiresAt - now) / 1000)))
-      : 120;
-    const { data, error } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .createSignedUrl(docItem.storagePath, remainingSec, download ? { download: docItem.name } : undefined);
-    if (!error && data?.signedUrl) {
-      return {
-        url: data.signedUrl,
-        isObjectUrl: false,
-        name: docItem.name,
-        type: docItem.type,
-      };
-    }
+  const apiBase = resolveApiBaseUrl(serverUrl);
+  if (apiBase !== null && authToken) {
+    try {
+      const qs = download ? '?download=1' : '';
+      const res = await fetch(`${apiBase}/api/files/${encodeURIComponent(docItem.fileId)}/signed-url${qs}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.status === 410) return { expired: true, error: 'Expired – Document Automatically Deleted' };
+      if (res.ok) {
+        const data = await res.json();
+        return { url: data.url, isObjectUrl: false, name: docItem.name, type: docItem.type };
+      }
+    } catch { /* fall through to temp local blob */ }
   }
 
-  // 2. Fallback to temporary local IndexedDB blob (also auto-deleted at 60 min)
   const local = await getFileRecord(docItem.fileId);
   if (local?.blob) {
-    return {
-      url: URL.createObjectURL(local.blob),
-      isObjectUrl: true,
-      name: local.name || docItem.name,
-      type: local.type || docItem.type,
-    };
+    return { url: URL.createObjectURL(local.blob), isObjectUrl: true, name: local.name || docItem.name, type: local.type || docItem.type };
   }
   return null;
 }
 
-/**
- * Removes expired document blobs from Supabase Storage AND local IndexedDB
- * while PRESERVING order history, token numbers, totals, and payment status!
- */
 export async function purgeExpiredLocalFiles() {
   const now = Date.now();
   const current = loadOrders();
@@ -677,39 +529,24 @@ export async function purgeExpiredLocalFiles() {
   for (const ord of current) {
     let anyExpired = false;
     const nextItems = [];
-    const pathsToDelete = [];
-
     for (const doc of ord.items || []) {
       const exp = doc.expiresAt || ord.expiresAt;
       if (exp && now >= exp && doc.docStatus !== DOC_STATUS.EXPIRED && doc.docStatus !== DOC_STATUS.DELETED) {
         changed = true;
         anyExpired = true;
         if (doc.fileId) await deleteFileBlob(doc.fileId);
-        if (doc.storagePath) pathsToDelete.push(doc.storagePath);
         nextItems.push({ ...doc, docStatus: DOC_STATUS.EXPIRED, expiredAt: now });
       } else {
         nextItems.push(doc);
       }
     }
-
     if (anyExpired || (ord.expiresAt && now >= ord.expiresAt && !ord.fileExpired)) {
       changed = true;
-      if (isSupabaseConfigured && supabase) {
-        if (pathsToDelete.length > 0) {
-          await supabase.storage.from(STORAGE_BUCKET).remove(pathsToDelete).catch(() => {});
-        }
-        await supabase
-          .from('print_orders')
-          .update({ file_expired: true, items: nextItems, updated_at: now })
-          .eq('id', ord.id)
-          .catch(() => {});
-      }
       updated.push({ ...ord, fileExpired: true, items: nextItems, updatedAt: now });
     } else {
       updated.push(ord);
     }
   }
-
   if (changed) {
     saveOrders(updated);
     broadcast({ type: 'ORDERS_REPLACED', orders: updated });

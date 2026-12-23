@@ -202,9 +202,7 @@ export default function ShopkeeperLogin({
           >
             <AlertCircle size={14} style={{ flexShrink: 0 }} />
             <span>
-              {needsSchema
-                ? 'Supabase table missing: run supabase/schema.sql once in Supabase SQL Editor.'
-                : 'Offline/local mode: check Supabase SQL setup or server URL.'}
+              Backend server not connected on this URL. Start backend or set VITE_API_URL to your deployed backend.
             </span>
           </div>
         )}

@@ -29,9 +29,7 @@ import {
   loadOrders,
   saveOrders,
   subscribeSync,
-  subscribeSupabaseOrders,
   subscribeServerEvents,
-  fetchSupabaseOrders,
   fetchShopByCode,
   updateOrderStatus,
   deleteOrderDocuments,
@@ -39,7 +37,6 @@ import {
   fetchServerOrders,
   purgeExpiredLocalFiles,
 } from './utils/storage';
-import { isSupabaseConfigured } from './utils/supabaseClient';
 import { playNewOrderChime } from './utils/audioAlert';
 
 function detectQrLinkShop(fallbackShop) {
@@ -149,11 +146,11 @@ export default function App() {
     return () => clearInterval(timer);
   }, [showToast, t]);
 
-  // Load live shop rates & open/closed status from Supabase when customer scans QR link
+  // Load public non-sensitive shop info (rates & open/closed) from secure Node.js backend
   useEffect(() => {
-    if (!qrScannedShop?.shopId || !isSupabaseConfigured) return;
+    if (!qrScannedShop?.shopId) return;
     let active = true;
-    fetchShopByCode(qrScannedShop.shopId).then((liveShop) => {
+    fetchShopByCode(qrScannedShop.shopId, qrScannedShop.serverUrl || shop.serverUrl || '').then((liveShop) => {
       if (active && liveShop) {
         setQrScannedShop((prev) => (prev ? { ...prev, ...liveShop } : liveShop));
       }
@@ -161,78 +158,15 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [qrScannedShop?.shopId]);
+  }, [qrScannedShop?.shopId, qrScannedShop?.serverUrl, shop.serverUrl]);
 
-  // Real-time cloud sync via Supabase Postgres Realtime (works across ANY 4G/5G/Wi-Fi!)
+  // Real-time backend SSE notifications + authenticated polling (works on ANY 4G/5G/Wi-Fi!)
   useEffect(() => {
-    const activeShopId = qrScannedShop?.shopId || shopSession?.shopId || shop.shopId || '';
-    if (!isSupabaseConfigured || !activeShopId) return;
-
-    const unsubSupa = subscribeSupabaseOrders(activeShopId, {
-      onOrderCreated: (ord) => {
-        setOrders((prev) => {
-          if (prev.some((o) => o.id === ord.id)) return prev;
-          const next = [ord, ...prev];
-          saveOrders(next);
-          return next;
-        });
-        if (!prevOrderIdsRef.current.has(ord.id)) {
-          prevOrderIdsRef.current.add(ord.id);
-          if (!isCustomerWebMode) {
-            if (soundEnabled) playNewOrderChime();
-            showToast(`${t('newOrderAlert')} #${ord.token}`, 'success');
-          }
-        }
-      },
-      onOrderUpdated: (ord) => {
-        setOrders((prev) => {
-          const next = prev.map((o) => (o.id === ord.id ? ord : o));
-          saveOrders(next);
-          return next;
-        });
-        if (ord.status === 'READY') {
-          if (soundEnabled) playNewOrderChime();
-          showToast(`#${ord.token} — ${t('statusReady')}!`, 'success');
-        }
-      },
-      onDocExpired: (ord) => {
-        setOrders((prev) => {
-          const next = prev.map((o) => (o.id === ord.id ? ord : o));
-          saveOrders(next);
-          return next;
-        });
-        showToast(`#${ord.token} — ${t('fileExpiredBadge')}`, 'info');
-      },
-      onOrderDeleted: (orderId) => {
-        setOrders((prev) => {
-          const next = prev.filter((o) => o.id !== orderId);
-          saveOrders(next);
-          return next;
-        });
-      },
-    });
-
-    // Load initial cloud orders for logged-in shopkeeper
-    if (!isCustomerWebMode && shopSession?.shopId) {
-      fetchSupabaseOrders(shopSession.shopId).then((remote) => {
-        if (remote) {
-          remote.forEach((o) => prevOrderIdsRef.current.add(o.id));
-          setOrders(remote);
-          saveOrders(remote);
-        }
-      });
-    }
-
-    return unsubSupa;
-  }, [qrScannedShop?.shopId, shopSession?.shopId, shop.shopId, isCustomerWebMode, soundEnabled, showToast, t]);
-
-  // Real-time cloud SSE notifications (optional Node.js backend fallback)
-  useEffect(() => {
-    if (isSupabaseConfigured && shopSession?.viaSupabase) return;
     const activeServerUrl = resolveApiBaseUrl(qrScannedShop?.serverUrl || shop.serverUrl || '');
     if (activeServerUrl === null) return;
+    const activeShopId = qrScannedShop?.shopId || shopSession?.shopId || shop.shopId || '';
 
-    const unsubscribeSse = subscribeServerEvents(activeServerUrl, {
+    const unsubscribeSse = subscribeServerEvents(qrScannedShop?.serverUrl || shop.serverUrl || '', activeShopId, {
       onOrderCreated: (ord) => {
         setOrders((prev) => {
           if (prev.some((o) => o.id === ord.id)) return prev;
@@ -292,7 +226,7 @@ export default function App() {
       clearInterval(timer);
       unsubscribeSse();
     };
-  }, [shop.serverUrl, qrScannedShop?.serverUrl, shopSession?.token, shopSession?.viaSupabase, isCustomerWebMode, soundEnabled, showToast, t]);
+  }, [shop.serverUrl, shop.shopId, qrScannedShop?.serverUrl, qrScannedShop?.shopId, shopSession?.token, shopSession?.shopId, isCustomerWebMode, soundEnabled, showToast, t]);
 
   const handleClosePreview = () => {
     if (previewFile?.isObjectUrl && previewFile?.url) {
@@ -346,7 +280,7 @@ export default function App() {
   };
 
   const handleSaveShopSettings = (updatedForm) => {
-    const saved = saveShopConfig(updatedForm);
+    const saved = saveShopConfig(updatedForm, shopSession?.token || '');
     setShop(saved);
   };
 
