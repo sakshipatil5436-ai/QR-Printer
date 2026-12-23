@@ -389,27 +389,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/auth/register') {
-      const { ownerName, shopName, phone, email, shopId, password } = await readJsonBody(req);
+      const { ownerName, shopName, phone, shopId, password } = await readJsonBody(req);
       const cleanOwner = String(ownerName || '').trim();
       const cleanShopName = String(shopName || '').trim();
       const cleanMobile = normalizeMobile(phone);
-      const cleanEmail = String(email || '').trim().toLowerCase();
 
-      if (cleanOwner.length < 2) return sendJson(res, 400, { ok: false, error: 'Owner name is required' });
+      if (cleanShopName.length < 2) return sendJson(res, 400, { ok: false, error: 'Shop name is required' });
+      if (cleanOwner.length < 2) return sendJson(res, 400, { ok: false, error: 'Shopkeeper name is required' });
       if (!MOBILE_REGEX.test(cleanMobile)) return sendJson(res, 400, { ok: false, error: 'Valid 10-digit mobile number is required' });
-      if (!EMAIL_EXT_REGEX.test(cleanEmail) || cleanEmail.includes('..')) {
-        return sendJson(res, 400, { ok: false, error: 'Valid email with extension (e.g. .com, .in) is required' });
-      }
       if (!password || String(password).length < 6) return sendJson(res, 400, { ok: false, error: 'Password must be at least 6 characters' });
-      if (shopUsers.some((u) => u.email === cleanEmail)) return sendJson(res, 409, { ok: false, error: 'Email already registered' });
       if (shopUsers.some((u) => u.phone === cleanMobile)) return sendJson(res, 409, { ok: false, error: 'Mobile number already registered' });
 
       const salt = crypto.randomBytes(12).toString('hex');
       const newUser = {
         id: `owner_${Date.now()}`,
         ownerName: cleanOwner,
-        shopName: cleanShopName || `${cleanOwner}'s Print Shop`,
-        email: cleanEmail,
+        shopName: cleanShopName,
         phone: cleanMobile,
         shopId: String(shopId || 'SHOP-01').trim().toUpperCase(),
         salt,
@@ -421,7 +416,7 @@ const server = http.createServer(async (req, res) => {
       authSessions.set(token, { userId: newUser.id, createdAt: Date.now() });
       saveDb();
 
-      console.log(`[SHOP REGISTERED] ${newUser.ownerName} (${newUser.email}, ${newUser.phone})`);
+      console.log(`[SHOP REGISTERED] ${newUser.shopName} | ${newUser.ownerName} (${newUser.phone})`);
       return sendJson(res, 201, {
         ok: true,
         token,
@@ -429,7 +424,6 @@ const server = http.createServer(async (req, res) => {
           id: newUser.id,
           ownerName: newUser.ownerName,
           shopName: newUser.shopName,
-          email: newUser.email,
           phone: newUser.phone,
           shopId: newUser.shopId,
         },
@@ -437,21 +431,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/auth/login') {
-      const { identifier, password } = await readJsonBody(req);
-      const rawId = String(identifier || '').trim();
-      const isEmail = rawId.includes('@');
-      const cleanEmail = isEmail ? rawId.toLowerCase() : '';
-      const cleanMobile = !isEmail ? normalizeMobile(rawId) : '';
+      const { phone, identifier, password } = await readJsonBody(req);
+      const cleanMobile = normalizeMobile(phone || identifier || '');
 
-      if (!rawId || (isEmail && !EMAIL_EXT_REGEX.test(cleanEmail)) || (!isEmail && !MOBILE_REGEX.test(cleanMobile))) {
-        return sendJson(res, 400, { ok: false, errorCode: 'invalidEmailOrMobile', error: 'Enter a valid email (.com/.in) or 10-digit mobile number' });
+      if (!MOBILE_REGEX.test(cleanMobile)) {
+        return sendJson(res, 400, { ok: false, errorCode: 'invalidMobile', error: 'Enter a valid 10-digit mobile number' });
       }
       if (shopUsers.length === 0) {
         return sendJson(res, 404, { ok: false, errorCode: 'noAccountRegistered', error: 'No account registered yet. Please register first.' });
       }
-      const user = shopUsers.find((u) => (isEmail ? u.email === cleanEmail : u.phone === cleanMobile));
+      const user = shopUsers.find((u) => u.phone === cleanMobile);
       if (!user) {
-        return sendJson(res, 404, { ok: false, errorCode: 'notRegistered', error: 'Account not registered. Please register first.' });
+        return sendJson(res, 404, { ok: false, errorCode: 'notRegistered', error: 'This mobile number is not registered. Please register first.' });
       }
       if (hashPass(password || '', user.salt) !== user.passwordHash) {
         return sendJson(res, 401, { ok: false, errorCode: 'wrongPassword', error: 'Incorrect password' });
@@ -468,7 +459,6 @@ const server = http.createServer(async (req, res) => {
           id: user.id,
           ownerName: user.ownerName,
           shopName: user.shopName || '',
-          email: user.email,
           phone: user.phone,
           shopId: user.shopId,
         },
@@ -486,9 +476,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && pathname === '/api/auth/change-password') {
       const authed = getAuthUser(req);
-      const { email, currentPassword, newPassword } = await readJsonBody(req);
-      const cleanEmail = (authed?.email || String(email || '')).trim().toLowerCase();
-      const user = shopUsers.find((u) => u.email === cleanEmail);
+      const { phone, currentPassword, newPassword } = await readJsonBody(req);
+      const cleanMobile = normalizeMobile(authed?.phone || phone || '');
+      const user = shopUsers.find((u) => u.phone === cleanMobile);
       if (!user || hashPass(currentPassword || '', user.salt) !== user.passwordHash) {
         return sendJson(res, 401, { ok: false, error: 'Current password incorrect' });
       }

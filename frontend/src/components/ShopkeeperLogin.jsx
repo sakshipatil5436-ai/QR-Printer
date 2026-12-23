@@ -8,7 +8,6 @@ import {
   Store,
   AlertCircle,
   QrCode,
-  Mail,
   Phone,
   Info,
 } from 'lucide-react';
@@ -27,8 +26,19 @@ export default function ShopkeeperLogin({
 }) {
   const [registeredExists, setRegisteredExists] = useState(() => hasRegisteredShopkeeper());
   const [serverOnline, setServerOnline] = useState(true);
-  // Default to Log In if any account exists locally OR on the central server; otherwise Register
   const [mode, setMode] = useState(() => (hasRegisteredShopkeeper() ? 'login' : 'register'));
+
+  // Exact fields: Shop Name, Shopkeeper Name, Mobile Number (10 digits), Password, Confirm Password
+  const [shopName, setShopName] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [remember, setRemember] = useState(true);
+  const [showPass, setShowPass] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
 
   useEffect(() => {
     let active = true;
@@ -45,32 +55,13 @@ export default function ShopkeeperLogin({
     };
   }, [shop?.serverUrl]);
 
-  // Shared fields
-  const [identifier, setIdentifier] = useState(''); // login: email or 10-digit mobile
-  const [email, setEmail] = useState(''); // register: required email with extension
-  const [phone, setPhone] = useState(''); // register: required 10-digit mobile
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [ownerName, setOwnerName] = useState('');
-  const [shopName, setShopName] = useState(shop?.shopName || '');
-  const [remember, setRemember] = useState(true);
-  const [showPass, setShowPass] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [fieldErrors, setFieldErrors] = useState({});
-
   const resolveErrorText = (code, fallback) => {
     const map = {
-      ownerNameRequired: t('errOwnerNameRequired'),
       shopNameRequired: t('errShopNameRequired'),
+      ownerNameRequired: t('errOwnerNameRequired'),
       mobileRequired: t('errMobileRequired'),
       invalidMobile: t('errInvalidMobile'),
       mobileAlreadyExists: t('errMobileExists'),
-      emailRequired: t('errEmailRequired'),
-      invalidEmail: t('errInvalidEmail'),
-      emailAlreadyExists: t('errEmailExists'),
-      identifierRequired: t('errIdentifierRequired'),
-      invalidEmailOrMobile: t('errInvalidEmailOrMobile'),
       passwordRequired: t('errPasswordRequired'),
       passwordMin6: t('errPasswordMin6'),
       passwordMismatch: t('passwordMismatch'),
@@ -90,29 +81,24 @@ export default function ShopkeeperLogin({
     try {
       if (mode === 'login') {
         const res = await loginShopkeeper({
-          identifier,
+          phone,
           password,
           remember,
           serverUrl: shop?.serverUrl || '',
         });
         if (!res.ok) {
           const msg = resolveErrorText(res.errorCode, res.error);
-          if (res.field) {
-            setFieldErrors({ [res.field]: msg });
-          }
+          if (res.field) setFieldErrors({ [res.field]: msg });
           setError(msg);
-          if (res.errorCode === 'noAccountRegistered') {
-            setMode('register');
-          }
+          if (res.errorCode === 'noAccountRegistered') setMode('register');
           return;
         }
         onLoginSuccess(res.session, res.shopPatch || null);
       } else {
         const res = await registerShopkeeper({
-          ownerName,
           shopName,
+          ownerName,
           phone,
-          email,
           password,
           confirmPassword,
           remember,
@@ -145,9 +131,8 @@ export default function ShopkeeperLogin({
   };
 
   return (
-    <div style={{ maxWidth: 470, margin: '12px auto 0' }}>
+    <div style={{ maxWidth: 460, margin: '12px auto 0' }}>
       <div className="card" style={{ padding: '26px 22px' }}>
-        {/* Header */}
         <div style={{ textAlign: 'center', marginBottom: 18 }}>
           <div
             style={{
@@ -172,7 +157,6 @@ export default function ShopkeeperLogin({
           </p>
         </div>
 
-        {/* Mode Switch */}
         <div className="seg-group" style={{ marginBottom: 16 }}>
           <button
             type="button"
@@ -192,7 +176,6 @@ export default function ShopkeeperLogin({
           </button>
         </div>
 
-        {/* Notice if static host (e.g. Vercel frontend-only) has no backend API yet */}
         {!serverOnline && (
           <div
             style={{
@@ -218,7 +201,6 @@ export default function ShopkeeperLogin({
           </div>
         )}
 
-        {/* Mandatory register notice when no account exists yet */}
         {!registeredExists && (
           <div
             style={{
@@ -260,21 +242,9 @@ export default function ShopkeeperLogin({
         )}
 
         <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {mode === 'register' ? (
+          {mode === 'register' && (
             <>
-              <div className="field">
-                <label className="field-label">{t('ownerNameLabel')} *</label>
-                <input
-                  type="text"
-                  className={`input ${fieldErrors.ownerName ? 'input-error' : ''}`}
-                  required
-                  value={ownerName}
-                  onChange={(e) => setOwnerName(e.target.value)}
-                  placeholder={t('ownerNamePlaceholder')}
-                />
-                {fieldErrors.ownerName && <span className="error-text">{fieldErrors.ownerName}</span>}
-              </div>
-
+              {/* 1. Shop Name */}
               <div className="field">
                 <label className="field-label">{t('shopNameLabel')} *</label>
                 <input
@@ -288,71 +258,58 @@ export default function ShopkeeperLogin({
                 {fieldErrors.shopName && <span className="error-text">{fieldErrors.shopName}</span>}
               </div>
 
+              {/* 2. Shopkeeper Name */}
               <div className="field">
-                <label className="field-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 5 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Phone size={13} color="#6b4423" />
-                    <span>{t('mobileLabel')} *</span>
-                  </span>
-                  <span style={{ fontSize: '0.72rem', color: phone.length === 10 ? '#3e6b48' : '#846d59', fontWeight: 700 }}>
-                    {phone.length}/10
-                  </span>
-                </label>
+                <label className="field-label">{t('ownerNameLabel')} *</label>
                 <input
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[0-9]{10}"
-                  maxLength={10}
-                  className={`input ${fieldErrors.phone ? 'input-error' : ''}`}
+                  type="text"
+                  className={`input ${fieldErrors.ownerName ? 'input-error' : ''}`}
                   required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  placeholder={t('mobilePlaceholder')}
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                  placeholder={t('ownerNamePlaceholder')}
                 />
-                {fieldErrors.phone && <span className="error-text">{fieldErrors.phone}</span>}
-              </div>
-
-              <div className="field">
-                <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <Mail size={13} color="#6b4423" />
-                  <span>{t('emailLabel')} *</span>
-                </label>
-                <input
-                  type="email"
-                  autoComplete="email"
-                  className={`input ${fieldErrors.email ? 'input-error' : ''}`}
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder={t('emailPlaceholder')}
-                />
-                {fieldErrors.email && <span className="error-text">{fieldErrors.email}</span>}
+                {fieldErrors.ownerName && <span className="error-text">{fieldErrors.ownerName}</span>}
               </div>
             </>
-          ) : (
-            <div className="field">
-              <label className="field-label">{t('emailOrMobileLabel')} *</label>
-              <input
-                type="text"
-                autoComplete="username"
-                className={`input ${fieldErrors.identifier ? 'input-error' : ''}`}
-                required
-                value={identifier}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  // If user is entering only digits (mobile login), strictly limit to 10 digits
-                  if (/^\d+$/.test(val)) {
-                    setIdentifier(val.slice(0, 10));
-                  } else {
-                    setIdentifier(val);
-                  }
-                }}
-                placeholder={t('emailOrMobilePlaceholder')}
-              />
-              {fieldErrors.identifier && <span className="error-text">{fieldErrors.identifier}</span>}
-            </div>
           )}
 
+          {/* 3. Mobile Number (strict 10 digits) */}
+          <div className="field">
+            <label
+              className="field-label"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 5 }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <Phone size={13} color="#6b4423" />
+                <span>{t('mobileLabel')} *</span>
+              </span>
+              <span
+                style={{
+                  fontSize: '0.72rem',
+                  color: phone.length === 10 ? '#3e6b48' : '#846d59',
+                  fontWeight: 700,
+                }}
+              >
+                {phone.length}/10
+              </span>
+            </label>
+            <input
+              type="tel"
+              inputMode="numeric"
+              pattern="[0-9]{10}"
+              maxLength={10}
+              autoComplete="tel"
+              className={`input ${fieldErrors.phone ? 'input-error' : ''}`}
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              placeholder={t('mobilePlaceholder')}
+            />
+            {fieldErrors.phone && <span className="error-text">{fieldErrors.phone}</span>}
+          </div>
+
+          {/* 4. Password */}
           <div className="field">
             <label className="field-label">{t('passwordLabel')} *</label>
             <div style={{ position: 'relative' }}>
@@ -390,6 +347,7 @@ export default function ShopkeeperLogin({
             {fieldErrors.password && <span className="error-text">{fieldErrors.password}</span>}
           </div>
 
+          {/* 5. Confirm Password (Register only) */}
           {mode === 'register' && (
             <div className="field">
               <label className="field-label">{t('confirmPasswordLabel')} *</label>

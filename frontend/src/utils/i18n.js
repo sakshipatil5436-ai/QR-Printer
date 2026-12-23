@@ -220,9 +220,9 @@ export const TRANSLATIONS = {
 
     // Shopkeeper Auth
     loginTitle: 'Shopkeeper Login',
-    loginSub: 'Log in with your registered email or 10-digit mobile number.',
+    loginSub: 'Log in with your registered 10-digit mobile number and password.',
     registerTitle: 'Create Shop Account',
-    registerSub: 'Registration is required before login. Enter valid mobile number & email.',
+    registerSub: 'Enter Shop Name, Shopkeeper Name, Mobile Number & Password.',
     tabSignIn: 'Log In',
     tabRegister: 'Register',
     mustRegisterNotice: 'Without registering, login is not allowed. Please create your shop account first.',
@@ -254,7 +254,7 @@ export const TRANSLATIONS = {
     passwordLabel: 'Password',
     passwordPlaceholder: 'Enter password',
     confirmPasswordLabel: 'Confirm Password',
-    ownerNameLabel: 'Owner Name',
+    ownerNameLabel: 'Shopkeeper Name',
     ownerNamePlaceholder: 'e.g. Suresh Patil',
     rememberMe: 'Keep me logged in on this device',
     signInBtn: 'Log In to Dashboard',
@@ -547,9 +547,9 @@ export const TRANSLATIONS = {
 
     // Shopkeeper Auth
     loginTitle: 'दुकानदार लॉगिन',
-    loginSub: 'रजिस्टर केलेला ईमेल किंवा 10-अंकी मोबाईल नंबर टाकून लॉगिन करा.',
+    loginSub: 'रजिस्टर केलेला 10-अंकी मोबाईल नंबर व पासवर्ड टाकून लॉगिन करा.',
     registerTitle: 'नवीन दुकान खाते तयार करा',
-    registerSub: 'लॉगिनसाठी प्रथम रजिस्ट्रेशन आवश्यक आहे. वैध मोबाईल नंबर व ईमेल टाका.',
+    registerSub: 'दुकानाचे नाव, दुकानदाराचे नाव, मोबाईल नंबर आणि पासवर्ड टाका.',
     tabSignIn: 'लॉगिन',
     tabRegister: 'नवीन खाते',
     mustRegisterNotice: 'रजिस्ट्रेशन केल्याशिवाय लॉगिन करता येणार नाही. कृपया प्रथम नवीन खाते तयार करा.',
@@ -581,7 +581,7 @@ export const TRANSLATIONS = {
     passwordLabel: 'पासवर्ड',
     passwordPlaceholder: 'पासवर्ड टाका',
     confirmPasswordLabel: 'पासवर्ड पुन्हा टाका',
-    ownerNameLabel: 'मालकाचे नाव',
+    ownerNameLabel: 'दुकानदाराचे नाव',
     ownerNamePlaceholder: 'उदा. सुरेश पाटील',
     rememberMe: 'या डिव्हाइसवर लॉगिन सेव्ह ठेवा',
     signInBtn: 'डॅशबोर्डवर लॉगिन करा',

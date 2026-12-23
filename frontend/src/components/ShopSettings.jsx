@@ -23,7 +23,7 @@ export default function ShopSettings({ shop, session, onSave, onLogout, showToas
   const handlePasswordChange = async () => {
     setPassMsg(null);
     const res = await changeShopkeeperPassword({
-      email: session?.email || '',
+      phone: session?.phone || '',
       currentPassword,
       newPassword,
       serverUrl: shop.serverUrl || '',
@@ -298,7 +298,7 @@ export default function ShopSettings({ shop, session, onSave, onLogout, showToas
 
         {session && (
           <p className="muted" style={{ margin: '0 0 12px', fontSize: '0.84rem' }}>
-            {t('loggedInAs')} <strong>{session.ownerName}</strong> ({session.email} • {session.phone})
+            {t('loggedInAs')} <strong>{session.ownerName}</strong> ({session.phone})
           </p>
         )}
 
