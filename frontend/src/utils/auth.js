@@ -80,21 +80,26 @@ export function hasRegisteredShopkeeper() {
 }
 
 export async function checkServerAuthStatus(serverUrl = '') {
-  // 1. Check Supabase cloud database first
+  // 1. Check Supabase cloud database first (real select, not head:true, so missing tables are detected accurately!)
   if (isSupabaseConfigured && supabase) {
     try {
-      const { count, error } = await supabase
+      const { data, error } = await supabase
         .from('shops')
-        .select('id', { count: 'exact', head: true });
-      if (!error) {
+        .select('id')
+        .limit(1);
+      if (!error && Array.isArray(data)) {
         return {
           reachable: true,
           viaSupabase: true,
-          hasAccounts: (count || 0) > 0 || hasRegisteredShopkeeper(),
+          hasAccounts: data.length > 0 || hasRegisteredShopkeeper(),
         };
       }
-      // If table not created yet, return clear hint
-      if (error.code === '42P01' || /relation .*shops.* does not exist/i.test(error.message || '')) {
+      if (
+        error &&
+        (error.code === '42P01' ||
+          error.code === 'PGRST205' ||
+          /Could not find the table|relation .*shops.* does not exist/i.test(error.message || ''))
+      ) {
         return {
           reachable: false,
           needsSchema: true,
