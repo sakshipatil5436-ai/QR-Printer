@@ -26,13 +26,15 @@ export default function ShopkeeperLogin({
   t,
 }) {
   const [registeredExists, setRegisteredExists] = useState(() => hasRegisteredShopkeeper());
-  // Default to Sign In if any account exists locally OR on the central server; otherwise Register
+  const [serverOnline, setServerOnline] = useState(true);
+  // Default to Log In if any account exists locally OR on the central server; otherwise Register
   const [mode, setMode] = useState(() => (hasRegisteredShopkeeper() ? 'login' : 'register'));
 
   useEffect(() => {
     let active = true;
     checkServerAuthStatus(shop?.serverUrl || '').then((status) => {
       if (!active) return;
+      setServerOnline(status.reachable);
       if (status.hasAccounts) {
         setRegisteredExists(true);
         setMode('login');
@@ -189,6 +191,32 @@ export default function ShopkeeperLogin({
             <span>{t('tabRegister')}</span>
           </button>
         </div>
+
+        {/* Notice if static host (e.g. Vercel frontend-only) has no backend API yet */}
+        {!serverOnline && (
+          <div
+            style={{
+              background: '#fbefed',
+              border: '1px solid #eac4be',
+              color: '#873126',
+              borderRadius: 11,
+              padding: '10px 12px',
+              fontSize: '0.8rem',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 8,
+              marginBottom: 12,
+              lineHeight: 1.45,
+            }}
+          >
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>
+              <strong>Backend server is not connected on this URL.</strong> Accounts registered on
+              one device will not sync to another device until the <code>backend/</code> server is
+              deployed (e.g. on Render) and linked via <code>VITE_API_URL</code> or Settings.
+            </span>
+          </div>
+        )}
 
         {/* Mandatory register notice when no account exists yet */}
         {!registeredExists && (

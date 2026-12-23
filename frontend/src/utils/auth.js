@@ -95,8 +95,12 @@ export async function checkServerAuthStatus(serverUrl = '') {
   if (apiBase === null) return { reachable: false, hasAccounts: hasRegisteredShopkeeper() };
   try {
     const res = await fetch(`${apiBase}/api/auth/status`, { cache: 'no-store' });
-    if (!res.ok) return { reachable: false, hasAccounts: hasRegisteredShopkeeper() };
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || !ct.includes('application/json')) {
+      return { reachable: false, hasAccounts: hasRegisteredShopkeeper() };
+    }
     const data = await res.json();
+    if (!data?.ok) return { reachable: false, hasAccounts: hasRegisteredShopkeeper() };
     return { reachable: true, hasAccounts: Boolean(data.hasAccounts) || hasRegisteredShopkeeper() };
   } catch {
     return { reachable: false, hasAccounts: hasRegisteredShopkeeper() };
@@ -172,7 +176,10 @@ export async function loginShopkeeper({ identifier, password, remember = true, s
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: isEmailInput ? cleanEmail : cleanMobile, password: cleanPass }),
       });
-      if (res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      const isJsonApi = ct.includes('application/json');
+
+      if (res.ok && isJsonApi) {
         const data = await res.json();
         const session = {
           userId: data.user.id,
@@ -215,17 +222,21 @@ export async function loginShopkeeper({ identifier, password, remember = true, s
           : null;
 
         return { ok: true, session, shopPatch };
-      } else if (res.status === 401 || res.status === 404 || res.status === 400) {
-        // Server responded authoritatively — still check local cache only for offline-registered accounts
+      } else if (isJsonApi && (res.status === 401 || res.status === 404 || res.status === 400)) {
+        // Real JSON response from our PrintQR backend — still check local cache only for offline-registered accounts
         const users = loadUsers();
         const localMatch = users.find((u) =>
           isEmailInput ? u.email === cleanEmail : u.phone === cleanMobile
         );
         if (!localMatch) {
           const errData = await res.json().catch(() => ({}));
-          return { ok: false, errorCode: errData.errorCode || 'invalidCredentials', error: errData.error };
+          if (errData?.errorCode) {
+            return { ok: false, errorCode: errData.errorCode, error: errData.error };
+          }
         }
       }
+      // If Vercel static site returned 404 HTML (no backend deployed on this origin),
+      // gracefully fall through to local account check instead of showing a fake "Invalid password"!
     } catch {
       // Backend unreachable — fall back to local cache
     }
@@ -327,18 +338,20 @@ export async function registerShopkeeper({
           password: cleanPass,
         }),
       });
-      if (res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      const isJsonApi = ct.includes('application/json');
+      if (res.ok && isJsonApi) {
         const data = await res.json();
         serverToken = data.token || '';
         serverUserId = data.user?.id || '';
         viaServer = true;
-      } else if (res.status === 409) {
+      } else if (isJsonApi && res.status === 409) {
         const errData = await res.json().catch(() => ({}));
         const msg = String(errData.error || '');
         if (/email/i.test(msg)) return { ok: false, fieldErrors: { email: 'emailAlreadyExists' } };
         if (/mobile/i.test(msg)) return { ok: false, fieldErrors: { phone: 'mobileAlreadyExists' } };
         return { ok: false, error: msg || 'Email or mobile already registered.' };
-      } else if (res.status === 400) {
+      } else if (isJsonApi && res.status === 400) {
         const errData = await res.json().catch(() => ({}));
         return { ok: false, error: errData.error || 'Invalid registration details.' };
       }
