@@ -4,6 +4,6 @@
     { "source": "/((?!api/|assets/|favicon.svg|manifest.json|icons.svg).*)", "destination": "/index.html" }
   ],
   "crons": [
-    { "path": "/api/cleanup", "schedule": "0 * * * *" }
+    { "path": "/api/cleanup", "schedule": "0 0 * * *" }
   ]
 }
