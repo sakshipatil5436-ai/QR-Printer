@@ -778,6 +778,26 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    // --- Direct-to-Supabase Signed Upload URL (Supports ANY file size seamlessly) ---
+    if (req.method === 'POST' && pathname === '/api/files/upload-url') {
+      if (!isSupabaseAdminReady) return sendJson(res, 404, { ok: false, error: 'Use streaming /api/files' });
+      const { fileId, fileName, shopId } = await readJsonBody(req);
+      const cleanShopId = String(shopId || 'SHOP').replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+      const cleanFileId = String(fileId || `file_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
+      const ext = path.extname(String(fileName || '')).replace(/[^a-zA-Z0-9.]/g, '').toLowerCase() || '.bin';
+      const storagePath = `${cleanShopId}/${cleanFileId}${ext}`;
+      const uploadedAt = Date.now();
+      const expiresAt = uploadedAt + RETENTION_MS;
+
+      const { data: shopRow } = await supabaseAdmin.from('shops').select('shop_id, is_open').eq('shop_id', cleanShopId).maybeSingle();
+      if (!shopRow) return sendJson(res, 404, { ok: false, error: 'Shop not found' });
+      if (shopRow.is_open === false) return sendJson(res, 403, { ok: false, error: 'Shop is currently closed' });
+
+      const { data, error } = await supabaseAdmin.storage.from(STORAGE_BUCKET).createSignedUploadUrl(storagePath);
+      if (error || !data?.signedUrl) return sendJson(res, 500, { ok: false, error: error?.message || 'Could not create upload URL' });
+      return sendJson(res, 200, { ok: true, signedUrl: data.signedUrl, storagePath, fileId: cleanFileId, uploadedAt, expiresAt });
+    }
+
     // --- Private File Upload (Streams to temp disk -> Supabase Private Bucket or local uploads/) ---
     if (req.method === 'POST' && pathname === '/api/files') {
       const id = String(url.searchParams.get('id') || req.headers['x-file-id'] || `file_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');

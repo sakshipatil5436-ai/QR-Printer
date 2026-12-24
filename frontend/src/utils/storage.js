@@ -216,10 +216,10 @@ export function subscribeServerEvents(serverUrl, shopId, handlers) {
   };
 }
 
-function uploadFileWithProgress(url, file, headers, onProgress) {
+function uploadFileWithProgress(url, file, headers, onProgress, method = 'POST') {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', url, true);
+    xhr.open(method, url, true);
     xhr.timeout = 0; // Supports any file size on slow mobile data
     for (const [k, v] of Object.entries(headers || {})) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (evt) => {
@@ -273,32 +273,68 @@ export async function submitOrder({
     let uploadedViaServer = false;
 
     if (apiBase !== null && item.file) {
-      const targetUrl = `${apiBase}/api/files?id=${encodeURIComponent(fileId)}&name=${encodeURIComponent(item.name)}&shopId=${encodeURIComponent(shop.shopId)}`;
-      const data = await uploadFileWithProgress(
-        targetUrl,
-        item.file,
-        {
-          'Content-Type': item.type || 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(item.name),
-          'X-File-Id': fileId,
-          'X-Shop-Id': shop.shopId,
-        },
-        (loaded, total) => {
-          onProgress?.({
-            fileName: item.name,
-            fileIndex: i + 1,
-            totalFiles: draftItems.length,
-            loaded: completedBytesAll + loaded,
-            total: Math.max(1, totalBytesAll || total),
-            percent: Math.min(100, Math.round(((completedBytesAll + loaded) / Math.max(1, totalBytesAll || total)) * 100)),
-          });
+      let usedSignedUpload = false;
+      const emitProgress = (loaded, total) => {
+        onProgress?.({
+          fileName: item.name,
+          fileIndex: i + 1,
+          totalFiles: draftItems.length,
+          loaded: completedBytesAll + loaded,
+          total: Math.max(1, totalBytesAll || total),
+          percent: Math.min(100, Math.round(((completedBytesAll + loaded) / Math.max(1, totalBytesAll || total)) * 100)),
+        });
+      };
+
+      // 1. Try direct-to-Supabase signed upload URL first (bypasses Vercel 4.5MB limit — supports ANY file size!)
+      try {
+        const signRes = await fetch(`${apiBase}/api/files/upload-url`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileId, fileName: item.name, shopId: shop.shopId }),
+        });
+        if (signRes.ok) {
+          const signData = await signRes.json();
+          if (signData?.signedUrl) {
+            await uploadFileWithProgress(
+              signData.signedUrl,
+              item.file,
+              { 'Content-Type': item.type || 'application/octet-stream', 'x-upsert': 'true' },
+              emitProgress,
+              'PUT'
+            );
+            storagePath = signData.storagePath || '';
+            docStatus = DOC_STATUS.UPLOADED;
+            if (signData.expiresAt) docExpiresAt = signData.expiresAt;
+            usedSignedUpload = true;
+            uploadedViaServer = true;
+          }
         }
-      );
+      } catch (err) {
+        console.warn('Signed upload URL fallback to streaming POST:', err?.message);
+      }
+
+      // 2. Fallback: streaming POST directly to Node.js backend
+      if (!usedSignedUpload) {
+        const targetUrl = `${apiBase}/api/files?id=${encodeURIComponent(fileId)}&name=${encodeURIComponent(item.name)}&shopId=${encodeURIComponent(shop.shopId)}`;
+        const data = await uploadFileWithProgress(
+          targetUrl,
+          item.file,
+          {
+            'Content-Type': item.type || 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(item.name),
+            'X-File-Id': fileId,
+            'X-Shop-Id': shop.shopId,
+          },
+          emitProgress,
+          'POST'
+        );
+        storagePath = data.storagePath || '';
+        docStatus = data.docStatus || DOC_STATUS.UPLOADED;
+        if (data.expiresAt) docExpiresAt = data.expiresAt;
+        uploadedViaServer = true;
+      }
+
       completedBytesAll += item.file.size || item.size || 0;
-      storagePath = data.storagePath || '';
-      docStatus = data.docStatus || DOC_STATUS.UPLOADED;
-      if (data.expiresAt) docExpiresAt = data.expiresAt;
-      uploadedViaServer = true;
     }
 
     uploadedDocs.push({

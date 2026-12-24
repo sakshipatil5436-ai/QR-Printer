@@ -215,12 +215,24 @@ export default function App() {
       if (isCustomerWebMode || !shopSession?.token) return;
       const remote = await fetchServerOrders(activeServerUrl, shopSession.token);
       if (cancelled || !remote) return;
+
+      let hasNewOrder = false;
+      for (const ord of remote) {
+        if (!prevOrderIdsRef.current.has(ord.id)) {
+          prevOrderIdsRef.current.add(ord.id);
+          hasNewOrder = true;
+        }
+      }
       setOrders(remote);
       saveOrders(remote);
+      if (hasNewOrder) {
+        if (soundEnabled) playNewOrderChime();
+        showToast(t('newOrderAlert'), 'success');
+      }
     };
 
     poll();
-    const timer = setInterval(poll, 8000);
+    const timer = setInterval(poll, 5000);
     return () => {
       cancelled = true;
       clearInterval(timer);

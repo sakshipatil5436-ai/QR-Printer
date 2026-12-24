@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/((?!api/|assets/|favicon.svg|manifest.json|icons.svg).*)", "destination": "/index.html" }
+  ],
+  "crons": [
+    { "path": "/api/cleanup", "schedule": "0 * * * *" }
+  ]
+}
